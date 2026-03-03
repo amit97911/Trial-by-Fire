@@ -1,0 +1,73 @@
+############### /etc/nginx/sites-enabled/3000-forwarding ###############
+server {
+    listen 80;
+    listen [::]:80;
+
+    server_name 192.168.0.102;
+
+    location / {
+        limit_req zone=mylimit burst=10 nodelay;
+	limit_req_status 429;
+        proxy_pass http://192.168.0.102:3000;
+    }
+}
+
+
+
+
+
+
+
+############### /home/vboxuser/scripts/defender.sh ###############
+#!/bin/bash
+
+LOG_FILE="/var/log/nginx/access.log"
+BLOCK_THRESHOLD=3
+
+# Check if log file exists
+if [[ ! -f "$LOG_FILE" ]]; then
+    echo "Log file not found: $LOG_FILE"
+    exit 1
+fi
+
+# Use associative array to track counts
+declare -A ip_count
+
+sudo tail -Fn0 "$LOG_FILE" | awk '$9 == 429 { print $1; fflush(); }' | while read -r ip; do
+    # Skip empty values
+    [[ -z "$ip" ]] && continue
+
+    # Increment counter
+    ((ip_count["$ip"]++))
+
+    # echo "IP $ip -> Count: ${ip_count[$ip]}"
+
+    # If threshold reached
+    if [[ ${ip_count[$ip]} -eq $BLOCK_THRESHOLD ]]; then
+	if ! sudo ufw status | grep -qw "$ip"; then
+	    sudo ufw insert 1 deny from "$ip" comment "Auto-blocked for 429 abuse"
+    	fi
+    fi
+
+done
+
+
+
+
+
+
+
+
+############### /home/vboxuser/node-project/index.js ###############
+const express = require('express')
+const app = express()
+const port = 3000
+
+app.get('/api/status', (req, res) => {
+  res.send({"status":"secure","message":"Maachao Gateway Active"})
+})
+
+app.listen(port, () => {
+  console.log(`Example app listening on port ${port}`)
+})
+
